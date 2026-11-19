@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Boot headless background diagnostics
         DiagnosticService.shared.start()
+        DockLatchProbe.startMonitoring()
 
         let eventTap = EventTapService()
         let accessibility = AccessibilityService()
@@ -50,7 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 "isHoverTracking": vm.hoverService.isTracking,
                 "isHoverEnabled": vm.hoverService.isEnabled,
                 "isDragging": vm.hoverService.isDragging,
-                "trackedWindowsCount": vm.hoverService.trackedWindowsCount
+                "trackedWindowsCount": vm.hoverService.trackedWindowsCount,
+                "isDockLatched": DockLatchProbe.isLatched,
+                "worstDockGap": DockLatchProbe.currentWorstGap
             ]
             if let hovered = vm.hoverService.currentHoveredWindow {
                 state["hoveredWindowOwner"] = hovered[kCGWindowOwnerName as String] as? String ?? ""
@@ -194,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_: Notification) {
+        DockLatchProbe.stopMonitoring()
         viewModel?.stop()
         accessibilityPollTimer?.invalidate()
         accessibilityPollTimer = nil

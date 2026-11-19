@@ -43,14 +43,19 @@ enum ScreenGeometry {
     /// does own that space. But it *also* excludes the strip when the Dock is
     /// set to auto-hide and the system is holding a **stale** reservation: the
     /// macOS 27 desync between `com.apple.dock` and `com.apple.WindowManager`
-    /// documented in `docs/DOCK_AUTOHIDE.md` §12, where the Dock bar is
-    /// hidden but the layout still reserves ~113 pt for it. Sizing a window
-    /// to `visibleFrame` in that state leaves a dead band at the bottom of
-    /// the screen and the window can never be filled edge to edge.
+    /// where the Dock bar is hidden but the layout still reserves ~113 pt for
+    /// it. Sizing a window to `visibleFrame` in that state leaves a dead band
+    /// at the bottom of the screen and the window can never be filled edge to
+    /// edge.
     ///
     /// An auto-hiding Dock *overlays* the screen and reserves nothing, so
     /// only the menu bar is off limits. The Dock's own strip is therefore
     /// ignored whenever `dockAutoHides` is `true`.
+    ///
+    /// Every sighting of the stale reservation is reported via
+    /// `AppLogger.dock` (rate-limited) so the latch can be diagnosed after the
+    /// fact from `~/Library/Logs/MCSC/diagnostic_report.jsonl`; see
+    /// `docs/DIAGNOSTICS.md`.
     static func axFillBounds(
         for screen: NSScreen,
         dockAutoHides: Bool,
@@ -63,12 +68,35 @@ enum ScreenGeometry {
         let screenAX = axBounds(for: screen, primaryHeight: primaryHeight)
         let menuBar = menuBarFrame(for: screen, primaryHeight: primaryHeight)
         let top = max(screenAX.minY, menuBar?.maxY ?? screenAX.minY)
-        return CGRect(
+        let bounds = CGRect(
             x: screenAX.minX,
             y: top,
             width: screenAX.width,
             height: screenAX.maxY - top
         )
+        // Dock latch diagnostics: the stale reservation shows up as a non-zero
+        // gap between the screen's bottom edge and `visibleFrame.minY` while
+        // autohide is on. Report it (issue happened + MCSC compensated it).
+        let staleReservation = screen.frame.minY.distance(to: screen.visibleFrame.minY)
+        if staleReservation > 1 {
+            logStaleDockReservation(points: staleReservation, on: screen)
+        }
+        return bounds
+    }
+
+    // MARK: - Dock latch diagnostics (113 pt stale autohide reservation)
+
+    /// Rate limiter for the latch report so a stuck latch cannot flood the
+    /// JSONL diagnostics stream (zero-footprint logging rule).
+    private static var lastLatchLogTime: Double = 0
+    private static let latchLogInterval: Double = 10
+
+    private static func logStaleDockReservation(points: CGFloat, on screen: NSScreen) {
+        let now = CACurrentMediaTime()
+        guard now - lastLatchLogTime >= latchLogInterval else { return }
+        lastLatchLogTime = now
+        // swiftlint:disable:next line_length
+        AppLogger.dock.warning("Dock latch: stale reservation of \(points, privacy: .public)pt on screen \(screen.description, privacy: .public); fill bounds compensated.")
     }
 
     /// Threshold from bottom edge of screen (in points) that could trigger the Dock's
@@ -77,14 +105,26 @@ enum ScreenGeometry {
 
     /// Clamps an AX coordinate point away from the bottom hot edge to prevent
     /// synthetic cursor movements or warps from inadvertently triggering Dock reveal.
+    /// Each actual clamp is reported via `AppLogger.dock` (rate-limited) as a
+    /// prevented-latch sighting: an unclamped warp during a Dock autohide
+    /// transition is one of the triggers of the ~113 pt stale reservation.
     static func clampAwayFromDockHotEdge(_ point: CGPoint) -> CGPoint {
         guard let screen = screenContaining(axPoint: point) else { return point }
         let bounds = axBounds(for: screen)
         var clamped = point
         if clamped.y >= bounds.maxY - dockHotEdgeTriggerThreshold {
             clamped.y = bounds.maxY - (dockHotEdgeTriggerThreshold + 4)
+            logDockHotEdgeClamp(from: point.y, to: clamped.y)
         }
         return clamped
+    }
+
+    /// Rate limiter shared with the stale-reservation report.
+    private static func logDockHotEdgeClamp(from originalY: CGFloat, to clampedY: CGFloat) {
+        let now = CACurrentMediaTime()
+        guard now - lastLatchLogTime >= latchLogInterval else { return }
+        lastLatchLogTime = now
+        AppLogger.dock.info("Dock latch guard: cursor warp clamped from Dock hot edge (y \(originalY, privacy: .public) → \(clampedY, privacy: .public)).")
     }
 
     /// Returns the AX/Quartz bounds of the macOS menu bar on `screen` if present.

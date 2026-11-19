@@ -58,6 +58,13 @@ extension MissionControlHoverService {
             return event
         }
 
+        // Exit quiescence (Dock latch guard): after Mission Control closes the
+        // tap stays installed only so its teardown can be deferred past the
+        // Dock's autohide-restore XPC window. While inactive, pass every event
+        // straight through — no main-thread hops, no state mutation — so the
+        // exit sequence sees zero MCSC-induced contention.
+        guard isMissionControlActive, isTracking, isEnabled else { return event }
+
         if type == .flagsChanged {
             handleFlagsChangedTap(event: event)
             return event

@@ -128,6 +128,10 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
     var isMouseDown = false
     var isSpaceTransitioning = false
     var spaceTransitionTimeoutTimer: Timer?
+    /// One-shot timer deferring `stopInputTap()` / `stopKeyboardSession()` until
+    /// after the Mission Control exit-backoff window. Internal so `+Observers`
+    /// can arm it and `stop()` can invalidate it.
+    var deferredTeardownTimer: Timer?
     private var isCmdHeld = false
     private var isOptionHeld = false
     private var isControlHeld = false
@@ -281,6 +285,8 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
         isMouseDown = false
         spaceTransitionTimeoutTimer?.invalidate()
         spaceTransitionTimeoutTimer = nil
+        deferredTeardownTimer?.invalidate()
+        deferredTeardownTimer = nil
         isSpaceTransitioning = false
         removeDockProcessObservers()
         stopDockObserver()
@@ -482,16 +488,11 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
         }
 
         guard let rect = overlayRect, rect.contains(location), let window = hoveredWindow else {
-            debugLog(
-                "handleMouseDown: click at \(location) outside overlay - hiding overlays and preparing drag",
-                category: AppLogger.missionControl
-            )
             isMouseDown = true
             hideAllOverlays()
             return false
         }
 
-        debugLog("handleMouseDown: click at \(location) on overlay close button", category: AppLogger.missionControl)
         HapticService.perform(.pinchIn)
         executeAction(mode: currentOverlayMode, on: window)
         return true
@@ -550,7 +551,7 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
         let mcActive = isMissionControlActiveProvider()
         guard mcActive else {
             if isMissionControlActive {
-                handleDeactivated()
+                handleDeactivated(source: "mousemove-mc-gone")
             } else {
                 hideAllOverlays()
             }
@@ -829,6 +830,7 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
     }
 
     deinit {
+        deferredTeardownTimer?.invalidate()
         if let observer = dockLaunchObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }

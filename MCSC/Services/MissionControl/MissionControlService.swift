@@ -156,6 +156,9 @@ final class MissionControlService: MissionControlServiceProtocol {
                 .addObserver(forName: NSNotification.Name(event), object: nil,
                              queue: .main) { [weak self] _ in
                     Task { @MainActor [weak self] in
+                        // TODO(dock-latch): Remove this forensic event log once root-cause
+                        // investigation no longer needs to compare exit signal sources.
+                        DockLatchProbe.emit("distributed event: \(event)")
                         if event.hasPrefix("com.apple.showdesktop.") || event.contains("stop") {
                             self?.markActive(false)
                         } else if event.contains("start") {
@@ -238,7 +241,6 @@ final class MissionControlService: MissionControlServiceProtocol {
         AppLogger.missionControl.info(
             "Mission Control active state changed: \(active, privacy: .public), exit scan backoff: \(!active, privacy: .public)"
         )
-        debugLog("MissionControlService.markActive: \(active)")
         if active {
             onActivated?()
         } else {
@@ -319,10 +321,6 @@ final class MissionControlService: MissionControlServiceProtocol {
                 onDeactivated?()
             }
         }
-
-        debugLog(
-            "checkMissionControlActive(force: \(force)) -> \(isActive) (wmOverlay: \(hasWindowManagerOverlay), isDockMC: \(isDockMC))"
-        )
 
         return isActive
     }

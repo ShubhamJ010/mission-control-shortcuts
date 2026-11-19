@@ -13,6 +13,14 @@ enum HoverServiceTiming {
     static let windowPollTolerance: TimeInterval = 0.05
     static let queryIdle: TimeInterval = 2.0
     static let queryIdleTolerance: TimeInterval = 0.2
+    /// Lifetime of the exit-quiescence window: MC-scoped event taps stay
+    /// installed (pass-through only) this long after Mission Control closes,
+    /// matching `MissionControlService`'s 1.2 s `exitBackoffUntil`, and are
+    /// torn down only once the Dock/WindowManager layout settles. Teardown at
+    /// the exit instant itself perturbs event ordering while Dock restores
+    /// autohide and can latch the ~113 pt stale reservation.
+    static let exitTeardown: TimeInterval = 1.2
+    static let exitTeardownTolerance: TimeInterval = 0.1
 }
 
 extension Timer {

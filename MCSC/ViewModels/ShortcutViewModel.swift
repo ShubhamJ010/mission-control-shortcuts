@@ -141,6 +141,10 @@ final class ShortcutViewModel {
         self.launchAtLoginService = launchAtLoginService
 
         holdDetector.config.holdDuration = config.twoFingerHoldDuration
+        DockLatchProbe.isMissionControlActiveProvider = { [weak self] in
+            guard let self else { return false }
+            return self.missionControlService.isMissionControlActive || self.hoverService.isMissionControlActive
+        }
         setupCallbacks()
 
         // Cooldown after Mission Control activates to avoid false gesture detection, and notify hoverService.

@@ -18,7 +18,6 @@ extension MissionControlHoverService {
 
         guard isKeyboardNavigationEnabledProvider(), keyboardTap == nil else { return }
 
-        debugLog("startKeyboardSession: installing MCKeyboardTapService", category: AppLogger.missionControl)
         let tap = MCKeyboardTapService()
         tap.onKeyDown = { [weak self] keyCode, characters, flags in
             guard let self else { return false }
@@ -32,7 +31,6 @@ extension MissionControlHoverService {
     /// match cache. Called on `AXExposeExit`, `stop()`, and before each new
     /// session.
     func stopKeyboardSession() {
-        debugLog("stopKeyboardSession: tearing down MCKeyboardTapService", category: AppLogger.missionControl)
         keyboardTap?.stop()
         keyboardTap = nil
         clearSearch()
@@ -44,10 +42,10 @@ extension MissionControlHoverService {
     func handleKeyDown(keyCode: Int64, characters: String?, flags: CGEventFlags) -> Bool {
         guard isTracking else { return false }
 
-        debugLog(
-            "handleKeyDown: keyCode=\(keyCode), char=\(characters ?? "nil"), flags=\(flags.rawValue)",
-            category: AppLogger.eventTap
-        )
+        // Exit quiescence (Dock latch guard): the tap outlives Mission Control
+        // so its teardown can be deferred past the Dock's autohide-restore
+        // window. Pass every keystroke through without touching the session.
+        guard isMissionControlActive else { return false }
 
         // Exit keys: F3 (99), Apple hardware MC key (160), Ctrl+Up (126 with control), Escape (53 with empty search
         // query).
@@ -56,11 +54,7 @@ extension MissionControlHoverService {
         let isEscapeEmptyQuery = (keyCode == 53 && searchSession.query.isEmpty)
 
         if isCtrlUp || isF3OrMCKey || isEscapeEmptyQuery {
-            debugLog(
-                "Exit key pressed (keyCode: \(keyCode)) - deactivating Mission Control",
-                category: AppLogger.missionControl
-            )
-            handleDeactivated()
+            handleDeactivated(source: "key-exit-\(keyCode)")
             return false // Pass through so WindowServer exits Mission Control
         }
 
@@ -71,10 +65,6 @@ extension MissionControlHoverService {
             ((keyCode >= 18 && keyCode <= 21) || keyCode == 23 || keyCode == 22 || keyCode == 26 || keyCode == 28 ||
                 keyCode == 25)
         if isCtrlLeftOrRight || isCtrlNumber {
-            debugLog(
-                "Space switch key pressed (keyCode: \(keyCode)) - beginning space transition",
-                category: AppLogger.missionControl
-            )
             beginSpaceTransition()
             return false // Pass through to WindowServer to change space
         }
@@ -89,11 +79,7 @@ extension MissionControlHoverService {
         }
 
         guard isMCActive else {
-            debugLog(
-                "Keystroke ignored outside Mission Control (keyCode: \(keyCode)) - stopping keyboard session",
-                category: AppLogger.eventTap
-            )
-            handleDeactivated()
+            handleDeactivated(source: "key-mc-gone")
             return false
         }
 
@@ -108,11 +94,6 @@ extension MissionControlHoverService {
             characters: characters,
             flags: flags,
             windows: windows
-        )
-
-        debugLog(
-            "searchSession effect: \(effect) for query '\(searchSession.query)'",
-            category: AppLogger.missionControl
         )
 
         switch effect {
@@ -201,11 +182,7 @@ extension MissionControlHoverService {
         } else {
             previewCenter(for: match)
         }
-        debugLog(
-            "activateSelectedWindow: activating window at middle point \(activationPoint)",
-            category: AppLogger.missionControl
-        )
-        handleDeactivated()
+        handleDeactivated(source: "key-activate-click")
         WindowActivationAction.performSyntheticClick(at: activationPoint)
     }
 
@@ -213,7 +190,6 @@ extension MissionControlHoverService {
     /// Escape, backspace-to-empty, activation, session teardown, and window-
     /// list invalidation.
     func clearSearch() {
-        debugLog("clearSearch called", category: AppLogger.missionControl)
         searchSession.clear()
         currentMatches = []
         queryIdleTimer?.invalidate()
