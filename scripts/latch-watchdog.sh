@@ -26,7 +26,10 @@ start() {
         return 0
     fi
     : > "$OUT"
+    # Dock/WindowManager emit their reservation channel at debug level (Df).
+    # Without --info --debug the stream silently captures only activity lines.
     /usr/bin/log stream \
+        --info --debug \
         --predicate 'process == "Dock" OR process == "WindowManager" OR eventMessage CONTAINS[c] "autohide" OR eventMessage CONTAINS[c] "dockreveal"' \
         --style compact > "$OUT" 2>&1 &
     echo $! > "$PIDFILE"

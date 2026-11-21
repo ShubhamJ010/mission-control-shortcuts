@@ -112,6 +112,7 @@ enum DockLatchProbe {
             tell application "System Events"
                 tell dock preferences
                     set autohide to false
+                    delay 0.25
                     set autohide to true
                 end tell
             end tell
@@ -303,7 +304,12 @@ enum DockLatchProbe {
                 recoverIfLatched(source: source)
             }
         } else {
-            if isCurrentlyLatched {
+            // Do not report clearance while the recovery pulse is still in its
+            // temporary autohide-off state. Clearance requires both restored
+            // autohide and a normal sub-threshold geometry.
+            // TODO(dock-latch): Remove this temporary verification after the
+            // macOS Dock/WindowManager root cause is fixed.
+            if isCurrentlyLatched, metrics.autohide, metrics.worstGap <= latchThreshold {
                 // Transition: LATCHED -> Clear
                 let duration = String(format: "%.1f", now - latchStartTime)
                 let gapStr = String(format: "%.1f", metrics.worstGap)
