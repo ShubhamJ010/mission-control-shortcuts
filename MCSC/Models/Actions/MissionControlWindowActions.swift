@@ -129,7 +129,7 @@ enum MissionControlWindowActions {
               app.isSafeTargetProcess else {
             return
         }
-        app.forceTerminate()
+        app.hideAndForceTerminate()
     }
 
     /// Toggles a window's zoom/fullscreen state via its AX zoom button (`kAXZoomButtonAttribute`) or fullscreen button.

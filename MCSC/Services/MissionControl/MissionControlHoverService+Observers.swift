@@ -36,7 +36,7 @@ extension MissionControlHoverService {
                 AppLogger.dock.notice("Dock terminated (PID: \(app.processIdentifier)). Stopping AXObserver.")
                 self?.stopDockObserver()
                 if self?.isMissionControlActive == true {
-                    self?.handleDeactivated()
+                    self?.handleDeactivated(source: "dock-terminated")
                 }
             }
         }
@@ -114,8 +114,17 @@ extension MissionControlHoverService {
     }
 
     func handleActivated() {
+        // A fresh MC session wins over any pending exit teardown: the taps are
+        // about to be reused, so cancel the deferred stop instead.
+        deferredTeardownTimer?.invalidate()
+        deferredTeardownTimer = nil
+        // Repair modifier state before any overlay is positioned: a key
+        // released while the tap was quiescent or disabled never reached
+        // `handleFlagsChanged`, which used to pin the button to
+        // minimize/fullscreen/quit for the whole next session.
+        resyncModifierFlags()
+        DockLatchProbe.armOnEntry()
         guard !isMissionControlActive else { return }
-        debugLog("MissionControlHoverService.handleActivated called", category: AppLogger.missionControl)
         isMissionControlActive = true
         lastKnownSpaceID = spaceService.currentSpaceID()
 
@@ -131,8 +140,15 @@ extension MissionControlHoverService {
         }
     }
 
+    /// Protocol entry point. `source` overloads carry the exit trigger for
+    /// latch diagnostics: `dock-ax-*`, `key-*`, `mousemove-mc-gone`,
+    /// `dock-terminated`, `unspecified`.
     func handleDeactivated() {
-        debugLog("MissionControlHoverService.handleDeactivated called", category: AppLogger.missionControl)
+        handleDeactivated(source: "unspecified")
+    }
+
+    func handleDeactivated(source: String) {
+        DockLatchProbe.recordDeactivated(source: source)
         isMissionControlActive = false
         isDragging = false
         isMouseDown = false
@@ -140,21 +156,59 @@ extension MissionControlHoverService {
         spaceTransitionTimeoutTimer?.invalidate()
         spaceTransitionTimeoutTimer = nil
         lastKnownSpaceID = nil
-        stopInputTap()
         stopWindowFetchTimer()
         hideAllOverlays()
-        stopKeyboardSession()
         windows = []
         currentMatches = []
         searchSession = WindowSearchSession()
+        scheduleDeferredTeardown()
+    }
+
+    /// Arms the one-shot teardown of the MC-scoped event taps for the end of
+    /// the exit-backoff window (`HoverServiceTiming.exitTeardown`).
+    ///
+    /// ## Dock latch guard (113 pt stale reservation)
+    /// While Mission Control exits, Dock flips autohide back on and pushes its
+    /// layout reservation to WindowManager. CGEventTap create/destroy and HID
+    /// tap re-enable churn at that exact instant perturbs event ordering and
+    /// reproduces the latch where the Dock bar is hidden but ~113 pt stays
+    /// reserved. Tearing the taps down here instead — while they already pass
+    /// everything through untouched (see `handleTapEvent`'s quiescent guard) —
+    /// keeps Dock's exit sequence free of MCSC-induced contention.
+    ///
+    /// Idempotent: armed only when no timer is pending; `handleActivated`
+    /// cancels a pending teardown so an immediate re-entry reuses the taps.
+    ///
+    /// TODO(dock-latch): Revisit this delay after the Dock/WindowManager root cause is known.
+    /// Remove it if exit-time tap teardown no longer needs quiescence.
+    func scheduleDeferredTeardown() {
+        guard deferredTeardownTimer == nil else { return }
+        DockLatchProbe.armOnExit()
+        deferredTeardownTimer = Timer.scheduledCommon(
+            interval: HoverServiceTiming.exitTeardown,
+            repeats: false,
+            tolerance: HoverServiceTiming.exitTeardownTolerance
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.isMissionControlActive else { return }
+                self.deferredTeardownTimer = nil
+                self.stopInputTap()
+                self.stopKeyboardSession()
+                AppLogger.dock.info(
+                    "Dock latch guard: exit quiescence over, MC event taps torn down after backoff."
+                )
+            }
+        }
+        AppLogger.dock.info(
+            "Dock latch guard: MC exit, tap teardown deferred \(HoverServiceTiming.exitTeardown, privacy: .public)s to keep Dock/WindowManager quiescent."
+        )
     }
 
     func handleDockNotification(_ notification: String) {
-        debugLog("handleDockNotification: \(notification)", category: AppLogger.dock)
         switch notification {
         case "AXExposeExit", "AXExposeShowDesktop":
             missionControlService?.markActive(false)
-            handleDeactivated()
+            handleDeactivated(source: "dock-ax-\(notification)")
         case "AXExposeShowAllWindows", "AXExposeShowFrontWindows":
             missionControlService?.markActive(true)
             handleActivated()

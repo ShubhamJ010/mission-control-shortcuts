@@ -238,7 +238,6 @@ final class MissionControlService: MissionControlServiceProtocol {
         AppLogger.missionControl.info(
             "Mission Control active state changed: \(active, privacy: .public), exit scan backoff: \(!active, privacy: .public)"
         )
-        debugLog("MissionControlService.markActive: \(active)")
         if active {
             onActivated?()
         } else {
@@ -319,10 +318,6 @@ final class MissionControlService: MissionControlServiceProtocol {
                 onDeactivated?()
             }
         }
-
-        debugLog(
-            "checkMissionControlActive(force: \(force)) -> \(isActive) (wmOverlay: \(hasWindowManagerOverlay), isDockMC: \(isDockMC))"
-        )
 
         return isActive
     }

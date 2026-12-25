@@ -8,7 +8,12 @@ import Cocoa
 @MainActor
 extension MissionControlHoverService {
     func startInputTap() {
-        guard eventTap == nil else { return }
+        guard eventTap == nil else {
+            // Re-enabling the hover feature mid-session reuses the tap; it must
+            // not inherit modifier state from before the feature was disabled.
+            resyncModifierFlags()
+            return
+        }
 
         // NOTE: CGEventType.scrollWheel is explicitly EXCLUDED from this mask.
         // On macOS, all two-finger trackpad gestures (swipes, pinches, double taps) emit
@@ -44,6 +49,10 @@ extension MissionControlHoverService {
         self.runLoopSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        // Install-then-resync closes the gap between the entry resync and the
+        // tap going live: a modifier released in that window would otherwise
+        // be dropped and pin the overlay for the whole session.
+        resyncModifierFlags()
         AppLogger.missionControl.info("MissionControl mouse input tap dynamically enabled for MC session.")
     }
 
@@ -55,8 +64,25 @@ extension MissionControlHoverService {
             }
             let reason = type == .tapDisabledByTimeout ? "timeout" : "user input"
             AppLogger.missionControl.warning("MissionControl input tap disabled by system (\(reason, privacy: .public)); re-enabled.")
+            // Modifier events during the disabled window were never delivered,
+            // so the cached flags can be stale. Re-read the hardware state.
+            let resync = { [weak self] in
+                self?.resyncModifierFlags()
+            }
+            if Thread.isMainThread {
+                resync()
+            } else {
+                DispatchQueue.main.async { resync() }
+            }
             return event
         }
+
+        // Exit quiescence (Dock latch guard): after Mission Control closes the
+        // tap stays installed only so its teardown can be deferred past the
+        // Dock's autohide-restore XPC window. While inactive, pass every event
+        // straight through — no main-thread hops, no state mutation — so the
+        // exit sequence sees zero MCSC-induced contention.
+        guard isMissionControlActive, isTracking, isEnabled else { return event }
 
         if type == .flagsChanged {
             handleFlagsChangedTap(event: event)
@@ -65,8 +91,13 @@ extension MissionControlHoverService {
 
         if type == .leftMouseDown {
             let location = event.location
+            // The click carries the authoritative modifier flags. Reconcile
+            // before executing so a missed flagsChanged can never run the
+            // wrong action (minimize/quit/fullscreen instead of close).
+            let clickFlags = event.flags
             var intercepted = false
             let testClick = { [weak self] in
+                self?.applyModifierFlags(clickFlags, source: "click")
                 intercepted = self?.handleMouseDown(at: location) ?? false
             }
             if Thread.isMainThread {

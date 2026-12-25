@@ -29,7 +29,7 @@ struct ForceQuitAction: ShortcutAction {
               let app = service.getAppFromElement(window),
               app.isSafeTargetProcess else { return }
 
-        app.forceTerminate()
+        app.hideAndForceTerminate()
     }
 }
 
