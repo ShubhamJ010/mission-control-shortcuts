@@ -50,6 +50,7 @@ extension NSRunningApplication {
 struct ForceQuitAppAction {
     func perform(app: NSRunningApplication) {
         if app.isSafeTargetProcess {
+            app.hide()
             app.forceTerminate()
         }
     }

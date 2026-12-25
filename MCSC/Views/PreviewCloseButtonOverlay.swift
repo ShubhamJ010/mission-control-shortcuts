@@ -50,6 +50,17 @@ final class PreviewCloseButtonOverlay: PreviewCloseButtonOverlayProtocol {
             }
         }
 
+        /// Stable name used in diagnostics.
+        var debugName: String {
+            switch self {
+            case .close: "close"
+            case .minimize: "minimize"
+            case .quit: "quit"
+            case .fullscreen: "fullscreen"
+            case .eject: "eject"
+            }
+        }
+
         /// Accessibility description of the action the symbol represents.
         var accessibilityDescription: String {
             switch self {

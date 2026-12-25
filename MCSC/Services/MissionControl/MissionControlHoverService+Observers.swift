@@ -117,13 +117,12 @@ extension MissionControlHoverService {
         // A fresh MC session wins over any pending exit teardown: the taps are
         // about to be reused, so cancel the deferred stop instead.
         deferredTeardownTimer?.invalidate()
-        if deferredTeardownTimer != nil {
-            DockLatchProbe.emit("pending teardown cancelled (MC re-entered)")
-        }
         deferredTeardownTimer = nil
-        // TEMP-DEBUG-LATCH: entry-time + mid-session gap samples tell apart a
-        // pre-existing latch and a latch formed mid-session from one formed
-        // during the exit race.
+        // Repair modifier state before any overlay is positioned: a key
+        // released while the tap was quiescent or disabled never reached
+        // `handleFlagsChanged`, which used to pin the button to
+        // minimize/fullscreen/quit for the whole next session.
+        resyncModifierFlags()
         DockLatchProbe.armOnEntry()
         guard !isMissionControlActive else { return }
         isMissionControlActive = true
@@ -141,9 +140,9 @@ extension MissionControlHoverService {
         }
     }
 
-    /// Protocol entry point. `source` overloads carry the exit trigger for the
-    /// latch probe (TEMP-DEBUG-LATCH): `dock-ax-*`, `key-*`,
-    /// `mousemove-mc-gone`, `dock-terminated`, `unspecified`.
+    /// Protocol entry point. `source` overloads carry the exit trigger for
+    /// latch diagnostics: `dock-ax-*`, `key-*`, `mousemove-mc-gone`,
+    /// `dock-terminated`, `unspecified`.
     func handleDeactivated() {
         handleDeactivated(source: "unspecified")
     }
@@ -184,13 +183,7 @@ extension MissionControlHoverService {
     /// Remove it if exit-time tap teardown no longer needs quiescence.
     func scheduleDeferredTeardown() {
         guard deferredTeardownTimer == nil else { return }
-        // TEMP-DEBUG-LATCH: arm here (not in markActive) so every exit path —
-        // AXExposeExit, mouse-move detection, keyboard exit keys, space
-        // switch — is sampled, not just the Dock-notification path.
         DockLatchProbe.armOnExit()
-        DockLatchProbe.emit(
-            "teardown deferred \(HoverServiceTiming.exitTeardown)s (taps: mouse=\(eventTap != nil) key=\(keyboardTap != nil))"
-        )
         deferredTeardownTimer = Timer.scheduledCommon(
             interval: HoverServiceTiming.exitTeardown,
             repeats: false,
@@ -201,7 +194,6 @@ extension MissionControlHoverService {
                 self.deferredTeardownTimer = nil
                 self.stopInputTap()
                 self.stopKeyboardSession()
-                DockLatchProbe.emit("deferred teardown executed (taps gone)")
                 AppLogger.dock.info(
                     "Dock latch guard: exit quiescence over, MC event taps torn down after backoff."
                 )

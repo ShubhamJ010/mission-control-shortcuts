@@ -129,6 +129,7 @@ enum MissionControlWindowActions {
               app.isSafeTargetProcess else {
             return
         }
+        app.hide()
         app.forceTerminate()
     }
 

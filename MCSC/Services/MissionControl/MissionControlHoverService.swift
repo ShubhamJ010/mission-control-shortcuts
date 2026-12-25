@@ -482,6 +482,47 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
         overlay.setMode(currentOverlayMode)
     }
 
+    /// Reconciles the cached modifier state with the hardware.
+    ///
+    /// `flagsChanged` events are dropped while the input tap is quiescent
+    /// (Mission Control exit backoff), while the tap is disabled by the
+    /// system, and between tap teardown and the next session. A missed
+    /// release leaves `isCmdHeld`/`isOptionHeld`/`isControlHeld` stale, so the
+    /// next Mission Control session pins the overlay to `.quit`/`.minimize`/
+    /// `.fullscreen` instead of `.close` until an unrelated flagsChanged
+    /// (typically pressing Command) happens to overwrite it.
+    ///
+    /// The hardware flags are authoritative, so resyncing at session start and
+    /// after a tap re-enable repairs the stale state deterministically.
+    func resyncModifierFlags() {
+        applyModifierFlags(CGEventSource.flagsState(.combinedSessionState), source: "hardware")
+    }
+
+    /// Applies authoritative modifier flags and logs when a stale cache is
+    /// corrected, so a regression in event delivery is visible in diagnostics.
+    func applyModifierFlags(_ flags: CGEventFlags, source: String) {
+        guard isTracking, isEnabled else { return }
+
+        let cmd = flags.contains(.maskCommand)
+        let option = flags.contains(.maskAlternate)
+        let control = flags.contains(.maskControl)
+
+        if cmd != isCmdHeld || option != isOptionHeld || control != isControlHeld {
+            let previous = "cmd \(isCmdHeld) opt \(isOptionHeld) ctrl \(isControlHeld)"
+            let current = "cmd \(cmd) opt \(option) ctrl \(control)"
+            let message = "Modifier resync (\(source)) corrected stale cache: \(previous) -> \(current)"
+            AppLogger.missionControl.notice("\(message, privacy: .public)")
+        } else if source == "hardware" {
+            let state = "cmd \(cmd) opt \(option) ctrl \(control)"
+            let mode = currentOverlayMode.debugName
+            AppLogger.missionControl.debug(
+                "Modifier resync (hardware) clean: \(state, privacy: .public) -> mode=\(mode, privacy: .public)"
+            )
+        }
+
+        handleFlagsChanged(cmdPressed: cmd, optionPressed: option, controlPressed: control)
+    }
+
     func handleMouseDown(at location: CGPoint) -> Bool {
         guard isTracking && isEnabled, isMissionControlActive || isMissionControlActiveProvider() else {
             return false
@@ -820,7 +861,9 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
             MissionControlWindowActions.performFullscreen(on: windowInfo, accessibilityService: accessibilityService)
         }
 
-        if let windowID = windowInfo[kCGWindowNumber as String] as? CGWindowID {
+        if mode == .quit, let pid = windowInfo[kCGWindowOwnerPID as String] as? pid_t {
+            windows.removeAll { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid }
+        } else if let windowID = windowInfo[kCGWindowNumber as String] as? CGWindowID {
             windows.removeAll { ($0[kCGWindowNumber as String] as? CGWindowID) == windowID }
         }
 
