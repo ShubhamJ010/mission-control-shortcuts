@@ -65,14 +65,13 @@ heartbeat and screen-parameter notifications drive monitoring. Recovery errors
 and latch clearance are logged.
 
 Earlier Dock-restart recovery was unreliable and could disrupt the desktop, so
-the preference pulse was selected instead. Keep checking both the Unified Log
-and `~/Library/Logs/MCSC/latch_probe.log`; count a new incident only when gap
-transitions from clear to latched.
+the preference pulse was selected instead. Monitor Unified Logging
+(`AppLogger.dock`); count a new incident only when gap transitions from clear
+to latched. The temporary `latch_probe.log` file and capture scripts were
+removed after the Dec 2–25 verification window.
 
 ## References
 
 - `docs/adr/0002-dock-autohide-latch-recovery.md`
 - `MCSC/Services/Dock/DockLatchProbe.swift`
 - `MCSC/Services/MissionControl/MissionControlHoverService+Observers.swift`
-- `scripts/latch-monitor.sh`
-- `scripts/latch-watchdog.sh`

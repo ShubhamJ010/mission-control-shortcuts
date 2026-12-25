@@ -78,7 +78,7 @@ enum ScreenGeometry {
         // gap between the screen's bottom edge and `visibleFrame.minY` while
         // autohide is on. Report it (issue happened + MCSC compensated it).
         let staleReservation = screen.frame.minY.distance(to: screen.visibleFrame.minY)
-        if staleReservation > 1 {
+        if staleReservation > staleReservationLogThreshold {
             logStaleDockReservation(points: staleReservation, on: screen)
         }
         return bounds
@@ -86,17 +86,19 @@ enum ScreenGeometry {
 
     // MARK: - Dock latch diagnostics (113 pt stale autohide reservation)
 
-    /// Rate limiter for the latch report so a stuck latch cannot flood the
-    /// JSONL diagnostics stream (zero-footprint logging rule).
-    private static var lastLatchLogTime: Double = 0
+    /// Matches `DockLatchProbe.latchThreshold` so healthy 0-1 pt hot-edge padding is not logged.
+    private static let staleReservationLogThreshold: CGFloat = 10
+    private static var lastStaleReservationLogTime: Double = 0
+    private static var lastHotEdgeClampLogTime: Double = 0
     private static let latchLogInterval: Double = 10
 
     private static func logStaleDockReservation(points: CGFloat, on screen: NSScreen) {
         let now = CACurrentMediaTime()
-        guard now - lastLatchLogTime >= latchLogInterval else { return }
-        lastLatchLogTime = now
+        guard now - lastStaleReservationLogTime >= latchLogInterval else { return }
+        lastStaleReservationLogTime = now
+        let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? Int) ?? -1
         // swiftlint:disable:next line_length
-        AppLogger.dock.warning("Dock latch: stale reservation of \(points, privacy: .public)pt on screen \(screen.description, privacy: .public); fill bounds compensated.")
+        AppLogger.dock.warning("Dock latch: stale reservation of \(points, privacy: .public)pt on display \(displayID, privacy: .public); fill bounds compensated.")
     }
 
     /// Threshold from bottom edge of screen (in points) that could trigger the Dock's
@@ -119,11 +121,10 @@ enum ScreenGeometry {
         return clamped
     }
 
-    /// Rate limiter shared with the stale-reservation report.
     private static func logDockHotEdgeClamp(from originalY: CGFloat, to clampedY: CGFloat) {
         let now = CACurrentMediaTime()
-        guard now - lastLatchLogTime >= latchLogInterval else { return }
-        lastLatchLogTime = now
+        guard now - lastHotEdgeClampLogTime >= latchLogInterval else { return }
+        lastHotEdgeClampLogTime = now
         AppLogger.dock.info("Dock latch guard: cursor warp clamped from Dock hot edge (y \(originalY, privacy: .public) → \(clampedY, privacy: .public)).")
     }
 

@@ -45,13 +45,17 @@ extension NSRunningApplication {
             bundleIdentifier != "com.apple.WindowServer" &&
             activationPolicy == .regular
     }
+    /// Hides the app first so its windows vanish immediately, then terminates it.
+    func hideAndForceTerminate() {
+        hide()
+        forceTerminate()
+    }
 }
 
 struct ForceQuitAppAction {
     func perform(app: NSRunningApplication) {
         if app.isSafeTargetProcess {
-            app.hide()
-            app.forceTerminate()
+            app.hideAndForceTerminate()
         }
     }
 }

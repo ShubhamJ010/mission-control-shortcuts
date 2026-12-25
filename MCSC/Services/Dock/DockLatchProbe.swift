@@ -82,9 +82,11 @@ enum DockLatchProbe {
             let script = """
             tell application "System Events"
                 tell dock preferences
-                    set autohide to false
-                    delay 0.25
-                    set autohide to true
+                    if autohide is true then
+                        set autohide to false
+                        delay 0.25
+                        set autohide to true
+                    end if
                 end tell
             end tell
             """
@@ -129,7 +131,7 @@ enum DockLatchProbe {
             object: nil,
             queue: .main
         ) { _ in
-            _ = MainActor.assumeIsolated {
+            Task { @MainActor in
                 checkNow(source: "screen-parameters-changed")
             }
         }
@@ -140,7 +142,7 @@ enum DockLatchProbe {
             repeats: true,
             tolerance: 1.0
         ) { _ in
-            _ = MainActor.assumeIsolated {
+            Task { @MainActor in
                 checkNow(source: "heartbeat")
             }
         }
@@ -179,7 +181,7 @@ enum DockLatchProbe {
         lastEntryTime = CACurrentMediaTime()
         _ = sampleNow(label: "mc-enter", referenceTime: lastEntryTime)
         let timer = Timer.scheduledCommon(interval: 5.0, repeats: false, tolerance: 0.2) { _ in
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 _ = sampleNow(label: "mc-session", referenceTime: lastEntryTime)
             }
         }
@@ -200,7 +202,7 @@ enum DockLatchProbe {
 
         for delay in bracketDelays {
             let timer = Timer.scheduledCommon(interval: delay, repeats: false, tolerance: 0.1) { _ in
-                MainActor.assumeIsolated {
+                Task { @MainActor in
                     _ = sampleNow(label: "t+\(String(format: "%.2f", delay))s", referenceTime: exitTime)
                 }
             }

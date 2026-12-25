@@ -26,7 +26,8 @@ not restart Dock. Detection and recovery are implemented in
 The monitor checks screen geometry every five seconds and on screen-parameter
 changes. Recovery runs only outside Mission Control, only for a gap over 10 pt,
 and no more than once per second. It logs detection, recovery errors, and
-clearance to Unified Logging and `~/Library/Logs/MCSC/latch_probe.log`.
+clearance to Unified Logging (`AppLogger.dock`). The temporary file log
+(`latch_probe.log`) and diagnostic scripts were removed after verification.
 
 Mission Control exit also defers teardown of its event taps until after the
 exit backoff. Those taps pass input through while quiescent. This reduces
@@ -60,7 +61,5 @@ root-cause fix.
 
 - `MCSC/Services/Dock/DockLatchProbe.swift`
 - `MCSC/Services/MissionControl/MissionControlHoverService+Observers.swift`
-- `scripts/latch-monitor.sh`
-- `scripts/latch-watchdog.sh`
 - `docs/DIAGNOSTICS.md`
 - `docs/rca/2026-11-19-dock-autohide-latch.md`

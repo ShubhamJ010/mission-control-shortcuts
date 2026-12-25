@@ -512,12 +512,6 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
             let current = "cmd \(cmd) opt \(option) ctrl \(control)"
             let message = "Modifier resync (\(source)) corrected stale cache: \(previous) -> \(current)"
             AppLogger.missionControl.notice("\(message, privacy: .public)")
-        } else if source == "hardware" {
-            let state = "cmd \(cmd) opt \(option) ctrl \(control)"
-            let mode = currentOverlayMode.debugName
-            AppLogger.missionControl.debug(
-                "Modifier resync (hardware) clean: \(state, privacy: .public) -> mode=\(mode, privacy: .public)"
-            )
         }
 
         handleFlagsChanged(cmdPressed: cmd, optionPressed: option, controlPressed: control)
