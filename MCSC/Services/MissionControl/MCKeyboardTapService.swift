@@ -1,4 +1,5 @@
 import Cocoa
+import os
 
 /// HID-level `keyDown` tap active only while Mission Control is open.
 ///
@@ -22,6 +23,7 @@ import Cocoa
 /// the event (`nil` to the tap) and `false` to let it pass through.
 protocol MCKeyboardTapServiceProtocol: AnyObject {
     var onKeyDown: ((_ keyCode: Int64, _ characters: String?, _ flags: CGEventFlags) -> Bool)? { get set }
+    func setQuiescent(_ value: Bool)
     func start()
     func stop()
 }
@@ -29,8 +31,17 @@ protocol MCKeyboardTapServiceProtocol: AnyObject {
 final class MCKeyboardTapService: MCKeyboardTapServiceProtocol {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private let quiescentLock = OSAllocatedUnfairLock(initialState: false)
 
     var onKeyDown: ((_ keyCode: Int64, _ characters: String?, _ flags: CGEventFlags) -> Bool)?
+
+    func setQuiescent(_ value: Bool) {
+        quiescentLock.withLock { $0 = value }
+    }
+
+    private var isQuiescent: Bool {
+        quiescentLock.withLock { $0 }
+    }
 
     func start() {
         guard eventTap == nil else { return }
@@ -48,7 +59,7 @@ final class MCKeyboardTapService: MCKeyboardTapServiceProtocol {
 
                 service.reEnableTapIfDisabled(for: type)
 
-                guard type == .keyDown else {
+                guard type == .keyDown, !service.isQuiescent else {
                     return Unmanaged.passUnretained(event)
                 }
 
@@ -73,11 +84,6 @@ final class MCKeyboardTapService: MCKeyboardTapServiceProtocol {
                     DispatchQueue.main.sync(execute: invoke)
                 }
 
-                debugLog(
-                    "MCKeyboardTapService: keyCode=\(keyCode), char=\(characters ?? "nil"), swallowed=\(swallowed)",
-                    category: AppLogger.eventTap
-                )
-
                 return swallowed ? nil : Unmanaged.passUnretained(event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
@@ -90,17 +96,12 @@ final class MCKeyboardTapService: MCKeyboardTapServiceProtocol {
         runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: eventTap, enable: true)
-        debugLog("MCKeyboardTapService: tap created and enabled", category: AppLogger.eventTap)
     }
 
     private func reEnableTapIfDisabled(for type: CGEventType) {
         guard type == .tapDisabledByTimeout || type == .tapDisabledByUserInput, let eventTap else { return }
         CGEvent.tapEnable(tap: eventTap, enable: true)
         AppLogger.eventTap.info("Mission Control keyboard tap was disabled by the system; re-enabled.")
-        debugLog(
-            "MCKeyboardTapService: re-enabled after system disable (type=\(type.rawValue))",
-            category: AppLogger.eventTap
-        )
     }
 
     func stop() {
@@ -114,7 +115,6 @@ final class MCKeyboardTapService: MCKeyboardTapServiceProtocol {
         }
         eventTap = nil
         runLoopSource = nil
-        debugLog("MCKeyboardTapService: tap stopped and invalidated", category: AppLogger.eventTap)
     }
 
     deinit {

@@ -160,6 +160,35 @@ What the traces showed:
 - **Lazy Multitouch + Keyboard Tap Gating (2026-09-08 audit).** Fixed eager `needsMultitouch` startup when gestures disabled (prevented 4-6 MB framework RAM hit). Restored `isKeyboardNavigationEnabledProvider` gate on `MCKeyboardTapService` so keyboard HID tap is skipped when nav disabled. Gated 3-finger overlay dismiss behind `isTracking` inside 30 Hz throttle. Launch footprint settled at **11.0 MB** (`phys_footprint`, 19k nodes, 0 leaks), well within the 13 MB ceiling.
 - **Overlay Animation Engine Consolidation (2026-10-22 audit, `0.8.3`).** Collapsed the two overlay animation backends into the single CoreAnimation engine `OverlayAnimator` and removed the native SF Symbol Effects path (which pulled in `Symbols.framework` and its Metal/IOSurface texture pools). Idle footprint **12.61 MB** with Accessibility granted (12.83 MB under a simulated Mission Control cycle) — inside the 13 MB ceiling. CPU 0.1 % idle; a 5 s `sample` shows the process parked in `mach_msg` (`__CFRunLoopServiceMachPort`), with the only active work being the throttled 30 Hz `SLWindowListCopyWindowInfo` poll. `leaks` reports 416–417 × 48-byte blocks that all originate in Foundation/AppIntents XPC connections (`NSXPCConnection initWithMachServiceName:`), not MCSC code, and are identical on the previous build. The `Symbols.framework` link is gone from the binary (`otool -L`), so the app no longer loads a second rendering stack at startup.
 
+**Post-fix** — `0.8.4 (19)`, pid `88870` (2026-12-27, PR #20 review fixes, macOS 27.3 / Xcode 27.3):
+
+```bash
+PID=$(pgrep -x MCSC)
+footprint $PID             # -> phys_footprint: 11.0 MB, peak: 11.0 MB (startup log: 7.16 MB)
+leaks $PID                 # -> 27153 nodes malloced for 3094 KB; 0 leaks for 0 total leaked bytes
+vmmap --summary $PID       # -> 388.0G VIRTUAL, 440.9M RESIDENT, 11.0M DIRTY, 0K SWAPPED
+sample $PID 5 -file ...    # -> 1 SLWindowListCopyWindowInfo in 5s (MissionControlService.startPollTimer)
+```
+
+**`xctrace` 27.3 (27C47) CLI profiling workflow** (Apple Instruments CLI):
+
+```bash
+DEV=/Applications/Xcode-27.3.0.app/Contents/Developer
+PID=$(pgrep -x MCSC)
+
+# Record a 5s Time Profiler trace (includes Hangs + Thermal State + Points of Interest)
+DEVELOPER_DIR="$DEV" xcrun xctrace record --template 'Time Profiler' --attach "$PID" --time-limit 5s --output mcsc_idle.trace --no-prompt
+
+# Inspect available tracks and details, then query summaries / top functions
+DEVELOPER_DIR="$DEV" xcrun xctrace toc --input mcsc_idle.trace
+DEVELOPER_DIR="$DEV" xcrun xctrace show --input mcsc_idle.trace --track "Hangs" --summary "Summary: Hangs"
+DEVELOPER_DIR="$DEV" xcrun xctrace show --input mcsc_idle.trace --track "Thermal State" --list "Thermal States"
+DEVELOPER_DIR="$DEV" xcrun xctrace show --input mcsc_idle.trace --track "Time Profiler" --summary "Summary: CPU Usage"
+DEVELOPER_DIR="$DEV" xcrun xctrace show --input mcsc_idle.trace --track "Time Profiler" --calltree "Profile" --top-functions --hide-ids
+```
+
+Result on pid `88870` (5 s attach): `Hangs` = **No Data**, `Thermal State` = **Nominal**, `Avg CPU Usage` = **2.8%** (min `0.0%`, max `80.0%` brief burst, std dev `6.5%`; `ps %CPU` was `0.0%`), main thread `128.00 ms / 166.00 ms` (`77.1%`) mostly in `eventTapMessageHandler` (`62.00 ms` / `37.3%`) and `mach_msg2_trap` (`36.00 ms` / `21.7%`). Note: live OS/input traffic during attach raises `Avg CPU Usage` above pure zero-touch idle.
+
 Re-measure after any change that touches `CGWindowListCopyWindowInfo`, `AXUIElement`, `CFRunLoopSource`, or overlay (`NSPanel`) lifecycle — the `__CFRunLoopServiceMachPort` + `SLWindowListCopyWindowInfo` slice is the first regression signal. Verify with `make run` then `footprint` at launch vs after 10s HID.
 
 ---

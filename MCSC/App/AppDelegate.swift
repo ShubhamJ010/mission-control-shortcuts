@@ -41,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                       missionControlService: missionControl,
                                       launchAtLoginService: launchAtLogin)
 
+        // Start after ShortcutViewModel installs isMissionControlActiveProvider
+        // so the initial check cannot fire while Mission Control is open.
+        DockLatchProbe.startMonitoring()
+
         DiagnosticService.shared.liveStateProvider = { [weak self] in
             guard let self, let vm = self.viewModel else { return [:] }
             var state: [String: Any] = [
@@ -50,7 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 "isHoverTracking": vm.hoverService.isTracking,
                 "isHoverEnabled": vm.hoverService.isEnabled,
                 "isDragging": vm.hoverService.isDragging,
-                "trackedWindowsCount": vm.hoverService.trackedWindowsCount
+                "trackedWindowsCount": vm.hoverService.trackedWindowsCount,
+                "isDockLatched": DockLatchProbe.isLatched,
+                "worstDockGap": DockLatchProbe.currentWorstGap
             ]
             if let hovered = vm.hoverService.currentHoveredWindow {
                 state["hoveredWindowOwner"] = hovered[kCGWindowOwnerName as String] as? String ?? ""
@@ -181,6 +187,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        showSettings()
+        return true
+    }
+
     @objc private func showSettings() {
         guard let viewModel else { return }
         if settingsController == nil {
@@ -194,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_: Notification) {
+        DockLatchProbe.stopMonitoring()
         viewModel?.stop()
         accessibilityPollTimer?.invalidate()
         accessibilityPollTimer = nil

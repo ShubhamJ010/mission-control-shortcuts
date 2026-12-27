@@ -32,11 +32,11 @@ final class LaunchAtLoginService {
     }
 
     private func unregister() {
-        service.unregister { error in
-            if let error {
-                AppLogger.app
-                    .error("Failed to unregister launch service: \(error.localizedDescription, privacy: .public)")
-            }
+        do {
+            try service.unregister()
+        } catch {
+            AppLogger.app
+                .error("Failed to unregister launch service: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

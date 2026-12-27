@@ -17,16 +17,4 @@ enum AppLogger {
     /// Floating/PiP window classification decisions (see `WindowComponentClassifier`).
     static let components = Logger(subsystem: subsystem, category: "components")
     static let diagnostics = Logger(subsystem: subsystem, category: "diagnostics")
-
-    @inline(__always)
-    static func debug(_ message: @autoclosure () -> String, category: Logger = AppLogger.missionControl) {
-        let text = message()
-        category.debug("\(text, privacy: .public)")
-    }
-}
-
-/// Convenience global debug logger: delegates to `AppLogger.debug` (DRY & KISS).
-@inline(__always)
-func debugLog(_ message: @autoclosure () -> String, category: Logger = AppLogger.missionControl) {
-    AppLogger.debug(message(), category: category)
 }
