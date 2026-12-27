@@ -19,6 +19,7 @@ extension MissionControlHoverService {
         guard isKeyboardNavigationEnabledProvider(), keyboardTap == nil else { return }
 
         let tap = MCKeyboardTapService()
+        tap.setQuiescent(!isMissionControlActive)
         tap.onKeyDown = { [weak self] keyCode, characters, flags in
             guard let self else { return false }
             return self.handleKeyDown(keyCode: keyCode, characters: characters, flags: flags)

@@ -258,7 +258,6 @@ final class MissionControlService: MissionControlServiceProtocol {
         }
 
         if !force {
-
             // Latch fast-path: trust the notification/AXObserver signal while the
             // cache window is fresh.
             if _isMissionControlActive, now - lastDetectionTime < detectionCacheInterval {

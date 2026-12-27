@@ -98,7 +98,10 @@ enum ScreenGeometry {
         lastStaleReservationLogTime = now
         let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? Int) ?? -1
         // swiftlint:disable:next line_length
-        AppLogger.dock.warning("Dock latch: stale reservation of \(points, privacy: .public)pt on display \(displayID, privacy: .public); fill bounds compensated.")
+        AppLogger.dock
+            .warning(
+                "Dock latch: stale reservation of \(points, privacy: .public)pt on display \(displayID, privacy: .public); fill bounds compensated."
+            )
     }
 
     /// Threshold from bottom edge of screen (in points) that could trigger the Dock's
@@ -125,7 +128,10 @@ enum ScreenGeometry {
         let now = CACurrentMediaTime()
         guard now - lastHotEdgeClampLogTime >= latchLogInterval else { return }
         lastHotEdgeClampLogTime = now
-        AppLogger.dock.info("Dock latch guard: cursor warp clamped from Dock hot edge (y \(originalY, privacy: .public) → \(clampedY, privacy: .public)).")
+        AppLogger.dock
+            .info(
+                "Dock latch guard: cursor warp clamped from Dock hot edge (y \(originalY, privacy: .public) → \(clampedY, privacy: .public))."
+            )
     }
 
     /// Returns the AX/Quartz bounds of the macOS menu bar on `screen` if present.

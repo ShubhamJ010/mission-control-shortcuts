@@ -359,6 +359,7 @@ final class ShortcutViewModel {
     func start() {
         eventTapService.start()
         missionControlService.start()
+        volumeService.start()
 
         // Only spin up services whose features are actually enabled.
         // This avoids dlopen-ing MultitouchSupport.framework (~60-120 Hz
@@ -380,6 +381,7 @@ final class ShortcutViewModel {
     func stop() {
         eventTapService.stop()
         missionControlService.stop()
+        volumeService.stop()
         multitouchService.stop()
         hoverService.stop()
         dockSuppressor.stop()

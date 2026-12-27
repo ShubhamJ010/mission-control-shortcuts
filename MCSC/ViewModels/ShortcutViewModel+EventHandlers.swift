@@ -40,7 +40,7 @@ extension ShortcutViewModel {
             let isControlPressed = flags.contains(.maskControl)
             let isOptionPressed = flags.contains(.maskAlternate)
 
-            if isCmdPressed && !isShiftPressed && !isControlPressed && !isOptionPressed,
+            if isCmdPressed, !isShiftPressed, !isControlPressed, !isOptionPressed,
                keyCode == ShortcutActionRouter.kKeySpace, self.config.isCmdSpaceEnabled,
                !self.missionControlService.isSimulating,
                self.missionControlService.checkMissionControlActive() {

@@ -123,9 +123,10 @@ extension MissionControlHoverService {
         // `handleFlagsChanged`, which used to pin the button to
         // minimize/fullscreen/quit for the whole next session.
         resyncModifierFlags()
-        DockLatchProbe.armOnEntry()
         guard !isMissionControlActive else { return }
+        DockLatchProbe.armOnEntry()
         isMissionControlActive = true
+        keyboardTap?.setQuiescent(false)
         lastKnownSpaceID = spaceService.currentSpaceID()
 
         guard isEnabled else { return }
@@ -150,6 +151,7 @@ extension MissionControlHoverService {
     func handleDeactivated(source: String) {
         DockLatchProbe.recordDeactivated(source: source)
         isMissionControlActive = false
+        keyboardTap?.setQuiescent(true)
         isDragging = false
         isMouseDown = false
         isSpaceTransitioning = false
@@ -190,8 +192,9 @@ extension MissionControlHoverService {
             tolerance: HoverServiceTiming.exitTeardownTolerance
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.isMissionControlActive else { return }
+                guard let self else { return }
                 self.deferredTeardownTimer = nil
+                guard !self.isMissionControlActive else { return }
                 self.stopInputTap()
                 self.stopKeyboardSession()
                 AppLogger.dock.info(

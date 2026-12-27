@@ -11,9 +11,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.8.4</string>
+	<string>0.9.0</string>
 	<key>CFBundleVersion</key>
-	<string>19</string>
+	<string>20</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -22,5 +22,7 @@
 	<true/>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>MCSC needs accessibility access to close windows and force quit applications under your mouse cursor.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>MCSC uses System Events to toggle Dock autohide off and back on when recovering from a stuck Dock reservation.</string>
 </dict>
 </plist>

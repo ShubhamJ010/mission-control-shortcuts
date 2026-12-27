@@ -63,7 +63,8 @@ extension MissionControlHoverService {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
             let reason = type == .tapDisabledByTimeout ? "timeout" : "user input"
-            AppLogger.missionControl.warning("MissionControl input tap disabled by system (\(reason, privacy: .public)); re-enabled.")
+            AppLogger.missionControl
+                .warning("MissionControl input tap disabled by system (\(reason, privacy: .public)); re-enabled.")
             // Modifier events during the disabled window were never delivered,
             // so the cached flags can be stale. Re-read the hardware state.
             let resync = { [weak self] in

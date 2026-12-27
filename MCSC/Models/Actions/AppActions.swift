@@ -45,6 +45,7 @@ extension NSRunningApplication {
             bundleIdentifier != "com.apple.WindowServer" &&
             activationPolicy == .regular
     }
+
     /// Hides the app first so its windows vanish immediately, then terminates it.
     func hideAndForceTerminate() {
         hide()

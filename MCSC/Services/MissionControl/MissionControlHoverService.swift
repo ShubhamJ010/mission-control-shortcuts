@@ -518,7 +518,7 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
     }
 
     func handleMouseDown(at location: CGPoint) -> Bool {
-        guard isTracking && isEnabled, isMissionControlActive || isMissionControlActiveProvider() else {
+        guard isTracking, isEnabled, isMissionControlActive || isMissionControlActiveProvider() else {
             return false
         }
 
@@ -835,17 +835,18 @@ final class MissionControlHoverService: MissionControlHoverServiceProtocol {
     func executeAction(mode: PreviewCloseButtonOverlay.Mode, on windowInfo: [String: Any]) {
         switch mode {
         case .close:
+            let mountPath = isAutoEjectEnabledProvider() ? ejectableMountPath(for: windowInfo) : nil
             performCloseWindow(on: windowInfo)
-            if isAutoEjectEnabledProvider(),
-               let mountPath = ejectableMountPath(for: windowInfo),
-               let volumeService {
+            if let mountPath, let volumeService {
                 volumeService.ejectVolume(at: mountPath) { _ in }
             }
         case .eject:
+            let mountPath = ejectableMountPath(for: windowInfo)
             performCloseWindow(on: windowInfo)
-            if let mountPath = ejectableMountPath(for: windowInfo),
-               let volumeService {
+            if let mountPath, let volumeService {
                 volumeService.ejectVolume(at: mountPath) { _ in }
+            } else {
+                AppLogger.volume.warning("Eject skipped: mount path unavailable for preview window.")
             }
         case .minimize:
             MissionControlWindowActions.performMinimize(on: windowInfo, accessibilityService: accessibilityService)

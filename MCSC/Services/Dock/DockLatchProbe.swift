@@ -56,13 +56,15 @@ enum DockLatchProbe {
     // MARK: - Auto-Recovery (Layer 2)
 
     private static var isRecovering = false
+    private static var isRecoveryDenied = false
     private static var lastRecoveryAttemptTime: Double = 0
     private static let recoveryCooldown: TimeInterval = 1.0
+    private static let automationDeniedErrorCode = -1743
 
     /// Silently clears a latched Dock reservation by pulsing Dock autohide off/on via AppleEvent.
     /// Observed to restore `visibleFrame` without killing Dock.
     static func recoverIfLatched(source: String, precomputedMetrics: ScreenMetrics? = nil) {
-        guard !isMissionControlActiveProvider() else { return }
+        guard !isMissionControlActiveProvider(), !isRecoveryDenied else { return }
 
         let metrics = precomputedMetrics ?? inspectScreens()
         guard metrics.latched else { return }
@@ -83,9 +85,16 @@ enum DockLatchProbe {
             tell application "System Events"
                 tell dock preferences
                     if autohide is true then
-                        set autohide to false
-                        delay 0.25
-                        set autohide to true
+                        try
+                            set autohide to false
+                            delay 0.25
+                            set autohide to true
+                        on error errMsg number errNum
+                            try
+                                set autohide to true
+                            end try
+                            error errMsg number errNum
+                        end try
                     end if
                 end tell
             end tell
@@ -97,13 +106,36 @@ enum DockLatchProbe {
             DispatchQueue.main.async {
                 isRecovering = false
                 if let error {
+                    let code = error[NSAppleScript.errorNumber] as? Int
                     let desc = error[NSAppleScript.errorMessage] as? String ?? "\(error)"
-                    AppLogger.dock.error("Dock latch recovery error: \(desc, privacy: .public)")
+                    if code == automationDeniedErrorCode {
+                        isRecoveryDenied = true
+                        AppLogger.dock.error(
+                            "Dock latch recovery disabled: Automation permission denied for System Events (\(desc, privacy: .public))."
+                        )
+                    } else {
+                        AppLogger.dock.error("Dock latch recovery error: \(desc, privacy: .public)")
+                    }
                 } else {
                     AppLogger.dock.debug("Dock latch recovery: AppleScript completed, awaiting layout sync")
                 }
             }
         }
+    }
+
+    /// Best-effort synchronous restore if the app terminates mid-pulse.
+    private static func restoreAutohideIfMidPulse() {
+        guard isRecovering else { return }
+        let script = """
+        tell application "System Events"
+            tell dock preferences
+                set autohide to true
+            end tell
+        end tell
+        """
+        var error: NSDictionary?
+        NSAppleScript(source: script)?.executeAndReturnError(&error)
+        isRecovering = false
     }
 
     /// Public read-only latch status for live state inspection.
@@ -163,6 +195,7 @@ enum DockLatchProbe {
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
         cancelPendingSampleTimers()
+        restoreAutohideIfMidPulse()
 
         AppLogger.dock.info("Dock latch monitor stopped.")
     }
@@ -236,14 +269,20 @@ enum DockLatchProbe {
                 latchIncidentCount += 1
 
                 // swiftlint:disable:next line_length
-                AppLogger.dock.fault("DOCK LATCH DETECTED #\(latchIncidentCount, privacy: .public): \(metrics.worstGap, privacy: .public)pt gap (source: \(source, privacy: .public), lastExit: \(lastExitSource, privacy: .public))")
+                AppLogger.dock
+                    .fault(
+                        "DOCK LATCH DETECTED #\(latchIncidentCount, privacy: .public): \(metrics.worstGap, privacy: .public)pt gap (source: \(source, privacy: .public), lastExit: \(lastExitSource, privacy: .public))"
+                    )
             } else if now - lastOngoingLogTime >= ongoingLatchInterval {
                 // Ongoing latch reminder
                 lastOngoingLogTime = now
                 let elapsed = String(format: "%.1f", now - latchStartTime)
                 let gapStr = String(format: "%.1f", metrics.worstGap)
                 // swiftlint:disable:next line_length
-                AppLogger.dock.error("Dock latch still active #\(latchIncidentCount, privacy: .public): elapsed \(elapsed, privacy: .public)s, worst gap \(gapStr, privacy: .public)pt (source: \(source, privacy: .public))")
+                AppLogger.dock
+                    .error(
+                        "Dock latch still active #\(latchIncidentCount, privacy: .public): elapsed \(elapsed, privacy: .public)s, worst gap \(gapStr, privacy: .public)pt (source: \(source, privacy: .public))"
+                    )
             }
 
             // Layer 2: Auto-recover if outside Mission Control

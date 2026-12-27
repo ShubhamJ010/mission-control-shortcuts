@@ -196,6 +196,21 @@ defaults write sj010.MCSC "mcsc.windowComponents.allow.app.zen-browser.zen" -boo
 defaults delete sj010.MCSC "mcsc.windowComponents.allow.app.zen-browser.zen"
 ```
 
+### Dock autohide workaround (optional)
+
+MCSC auto-recovers the macOS Dock autohide latch without restarting Dock or
+changing your preferences (requires one-time Automation permission for System
+Events). If you still see post-wake Dock lockups, you can optionally speed up
+Dock autohide yourself from Terminal:
+
+```sh
+# apply (removes autohide delay and shortens animation)
+defaults write com.apple.dock autohide-delay -float 0 && defaults write com.apple.dock autohide-time-modifier -float 0.25 && killall Dock
+
+# undo (restore macOS defaults)
+defaults delete com.apple.dock autohide-delay; defaults delete com.apple.dock autohide-time-modifier; killall Dock
+```
+
 ## Documentation
 
 - [SHORTCUTS.md](./docs/SHORTCUTS.md) - Every shortcut, fuzzy finding details, and hover buttons.

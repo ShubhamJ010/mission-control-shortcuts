@@ -30,7 +30,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Boot headless background diagnostics
         DiagnosticService.shared.start()
-        DockLatchProbe.startMonitoring()
 
         let eventTap = EventTapService()
         let accessibility = AccessibilityService()
@@ -41,6 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                       accessibilityService: accessibility,
                                       missionControlService: missionControl,
                                       launchAtLoginService: launchAtLogin)
+
+        // Start after ShortcutViewModel installs isMissionControlActiveProvider
+        // so the initial check cannot fire while Mission Control is open.
+        DockLatchProbe.startMonitoring()
 
         DiagnosticService.shared.liveStateProvider = { [weak self] in
             guard let self, let vm = self.viewModel else { return [:] }
@@ -182,6 +185,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        showSettings()
+        return true
     }
 
     @objc private func showSettings() {

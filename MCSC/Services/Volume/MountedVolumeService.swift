@@ -15,6 +15,12 @@ import Foundation
 /// Memory profile: zero heap allocations during idle. The cache is one small
 /// array refreshed on mount/unmount/rename notifications.
 protocol MountedVolumeServiceProtocol: AnyObject {
+    /// Starts workspace mount/unmount observers and triggers an initial off-main scan.
+    func start()
+
+    /// Stops workspace observers.
+    func stop()
+
     /// Returns the mount path if `path` or `windowTitle` points inside an ejectable volume.
     func ejectableVolumePath(forDocumentPath path: String?, windowTitle: String?) -> String?
 
@@ -32,9 +38,11 @@ final class MountedVolumeService: MountedVolumeServiceProtocol {
     /// (or permanently, if a hung mount never returns — the app stays usable).
     private var cachedVolumes: [EjectableVolume] = []
     private var isRefreshingCache = false
+    private var pendingRefresh = false
     private var workspaceObservers: [any NSObjectProtocol] = []
 
-    init() {
+    func start() {
+        guard workspaceObservers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
         let notifications: [Notification.Name] = [
             NSWorkspace.didMountNotification,
@@ -54,6 +62,7 @@ final class MountedVolumeService: MountedVolumeServiceProtocol {
     }
 
     func stop() {
+        pendingRefresh = false
         let center = NSWorkspace.shared.notificationCenter
         for observer in workspaceObservers {
             center.removeObserver(observer)
@@ -66,11 +75,15 @@ final class MountedVolumeService: MountedVolumeServiceProtocol {
     }
 
     /// Rebuilds the ejectable volume snapshot without ever touching the main
-    /// thread's I/O path. Skipped while a scan is already in flight so a hung
-    /// mount cannot pile up worker threads on every notification.
+    /// thread's I/O path. Coalesces notifications arriving while a scan is in
+    /// flight into one follow-up refresh so mounts are never dropped.
     private func refreshCache() {
-        guard !isRefreshingCache else { return }
+        guard !isRefreshingCache else {
+            pendingRefresh = true
+            return
+        }
         isRefreshingCache = true
+        pendingRefresh = false
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let snapshot = Self.scanEjectableVolumes()
@@ -81,6 +94,10 @@ final class MountedVolumeService: MountedVolumeServiceProtocol {
                 AppLogger.volume.debug(
                     "Ejectable volume cache refreshed: \(snapshot.count, privacy: .public) volume(s)"
                 )
+                if self.pendingRefresh {
+                    self.pendingRefresh = false
+                    self.refreshCache()
+                }
             }
         }
     }
@@ -91,7 +108,7 @@ final class MountedVolumeService: MountedVolumeServiceProtocol {
         if let path, !path.isEmpty {
             let normalizedPath = path.hasSuffix("/") ? String(path.dropLast()) : path
             for volume in cachedVolumes
-            where normalizedPath == volume.path || normalizedPath.hasPrefix(volume.path + "/") {
+                where normalizedPath == volume.path || normalizedPath.hasPrefix(volume.path + "/") {
                 return volume.path
             }
 
@@ -143,19 +160,11 @@ final class MountedVolumeService: MountedVolumeServiceProtocol {
 
     // MARK: - Background Scan
 
-    /// Filesystems that live on the network. Touching their mount points can
-    /// block indefinitely when the peer is gone, so they are skipped without
-    /// any per-volume syscall.
-    private static let networkFileSystems: Set<String> = [
-        "webdav", "nfs", "smbfs", "afpfs", "ftp", "autofs", "devfs"
-    ]
-
     private static func scanEjectableVolumes() -> [EjectableVolume] {
         let keys: Set<URLResourceKey> = [.volumeNameKey, .volumeIsRemovableKey, .volumeIsEjectableKey]
 
         return mountTable().compactMap { entry in
-            guard entry.path.hasPrefix("/Volumes/"),
-                  !networkFileSystems.contains(entry.fileSystem) else {
+            guard entry.path.hasPrefix("/Volumes/"), entry.isLocal else {
                 return nil
             }
             let url = URL(fileURLWithPath: entry.path)
@@ -170,9 +179,10 @@ final class MountedVolumeService: MountedVolumeServiceProtocol {
         }
     }
 
-    /// Reads the kernel mount table (no per-volume I/O) so network mounts can
-    /// be filtered before any `getattrlist` happens.
-    private static func mountTable() -> [(path: String, fileSystem: String)] {
+    /// Reads the kernel mount table (no per-volume I/O) and flags local mounts
+    /// via `MNT_LOCAL` so network/FUSE/cloud mounts are skipped before any
+    /// `getattrlist` happens.
+    private static func mountTable() -> [(path: String, isLocal: Bool)] {
         let count = getfsstat(nil, 0, MNT_NOWAIT)
         guard count > 0 else { return [] }
 
@@ -185,9 +195,10 @@ final class MountedVolumeService: MountedVolumeServiceProtocol {
         let actual = getfsstat(entries, byteCount, MNT_NOWAIT)
         guard actual > 0 else { return [] }
 
-        return (0..<Int(actual)).map { index in
+        return (0 ..< Int(actual)).map { index in
             let entry = entries[index]
-            return (path: cString(entry.f_mntonname), fileSystem: cString(entry.f_fstypename))
+            let isLocal = (entry.f_flags & UInt32(MNT_LOCAL)) != 0
+            return (path: cString(entry.f_mntonname), isLocal: isLocal)
         }
     }
 

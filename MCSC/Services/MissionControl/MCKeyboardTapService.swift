@@ -1,4 +1,5 @@
 import Cocoa
+import os
 
 /// HID-level `keyDown` tap active only while Mission Control is open.
 ///
@@ -22,6 +23,7 @@ import Cocoa
 /// the event (`nil` to the tap) and `false` to let it pass through.
 protocol MCKeyboardTapServiceProtocol: AnyObject {
     var onKeyDown: ((_ keyCode: Int64, _ characters: String?, _ flags: CGEventFlags) -> Bool)? { get set }
+    func setQuiescent(_ value: Bool)
     func start()
     func stop()
 }
@@ -29,8 +31,17 @@ protocol MCKeyboardTapServiceProtocol: AnyObject {
 final class MCKeyboardTapService: MCKeyboardTapServiceProtocol {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private let quiescentLock = OSAllocatedUnfairLock(initialState: false)
 
     var onKeyDown: ((_ keyCode: Int64, _ characters: String?, _ flags: CGEventFlags) -> Bool)?
+
+    func setQuiescent(_ value: Bool) {
+        quiescentLock.withLock { $0 = value }
+    }
+
+    private var isQuiescent: Bool {
+        quiescentLock.withLock { $0 }
+    }
 
     func start() {
         guard eventTap == nil else { return }
@@ -48,7 +59,7 @@ final class MCKeyboardTapService: MCKeyboardTapServiceProtocol {
 
                 service.reEnableTapIfDisabled(for: type)
 
-                guard type == .keyDown else {
+                guard type == .keyDown, !service.isQuiescent else {
                     return Unmanaged.passUnretained(event)
                 }
 
